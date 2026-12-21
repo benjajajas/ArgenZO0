@@ -107,6 +107,7 @@ input{user-select:text;-webkit-user-select:text}
 #psh3{width:80px;height:80px;background:#e0b43a;font-size:12px}
 #act3{width:92px;height:92px;background:#ff6b3d;font-size:12px}#jmp3{width:80px;height:80px;background:#4cc9f0;font-size:12px}
 #wd{display:inline-block;font-size:22px;color:#fff}
+#mmq{position:fixed;inset:0;background:rgba(10,18,40,.88);z-index:8;display:flex;align-items:center;justify-content:center;text-align:center}#mmq .box{background:var(--card);border-radius:20px;padding:22px;min-width:270px;max-width:86vw}
 </style></head><body>
 
 <div id="menu" class="scr home">
@@ -184,6 +185,7 @@ input{user-select:text;-webkit-user-select:text}
  <div id="joy3"><div id="knob3"></div></div>
  <div id="btns3"><button id="psh3" hidden>EMPUJAR</button><button id="act3">EMPUJAR</button><button id="jmp3">SALTAR</button></div>
 </div>
+<div id="mmq" hidden><div class="box"><h2>Buscando jugadores…</h2><p id="mmt"></p><button class="big" id="mmc">Cancelar</button></div></div>
 <div id="res" hidden><div class="box">
   <h2 id="rt" style="margin:0 0 8px;font-size:34px;font-weight:900"></h2><div id="rl"></div>
   <button class="big" id="again">Otra carrera</button>
@@ -1086,7 +1088,7 @@ function paTick(dt){
 const NET={ws:null,id:0,host:false,ais:{},ids:[],game:"ball",cnt:1};
 const nsend=o=>{if(NET.ws&&NET.ws.readyState==1)NET.ws.send(JSON.stringify(o))};
 const netErr=m=>{$("olst").textContent=m};
-function netLeave(){try{if(NET.ws)NET.ws.close()}catch(e){}NET.ws=null;NET.host=false;NET.cnt=1;NET.ais={};$("olroom").hidden=true;$("olbtns").hidden=false;$("olst").textContent="Creá una sala o unite con el código de tu amigo";if(PA)PA.online=false}
+function netLeave(){$("mmq").hidden=true;try{if(NET.ws)NET.ws.close()}catch(e){}NET.ws=null;NET.host=false;NET.cnt=1;NET.ais={};$("olroom").hidden=true;$("olbtns").hidden=false;$("olst").textContent="Creá una sala o unite con el código de tu amigo";if(PA)PA.online=false}
 function netConnect(cb){
  if(NET.ws&&NET.ws.readyState==1){cb();return}
  netErr("Conectando…");let ws,ok=false;
@@ -1096,6 +1098,19 @@ function netConnect(cb){
  ws.onerror=()=>{if(!ok)netErr("No se pudo conectar. Abrí el juego desde tu link de Render (onrender.com)")};
  ws.onmessage=e=>{let m;try{m=JSON.parse(e.data)}catch(x){return}netMsg(m)};
 }
+function mmConnect(cb){
+ if(NET.ws&&NET.ws.readyState==1){cb(true);return}
+ let done=false,ws;const fin=v=>{if(!done){done=true;cb(v)}};
+ try{ws=new WebSocket((location.protocol=="https:"?"wss://":"ws://")+location.host)}catch(e){fin(false);return}
+ NET.ws=ws;ws.onopen=()=>fin(true);ws.onerror=()=>fin(false);
+ ws.onmessage=e=>{let m;try{m=JSON.parse(e.data)}catch(x){return}netMsg(m)};
+ setTimeout(()=>fin(false),4000);
+}
+function matchmake(game){
+ $("mmq").hidden=false;$("mmt").textContent="Conectando…";
+ mmConnect(ok=>{if(!ok){$("mmq").hidden=true;GS[game][1]();return}nsend({t:"queue",game,ai:pick})});
+}
+$("mmc").onclick=()=>{nsend({t:"unqueue"});$("mmq").hidden=true;show("menu")};
 function netMsg(m){
  const room=(code,txt)=>{$("olcode").textContent=code;$("olroom").hidden=false;$("olbtns").hidden=true;$("olcnt").textContent=txt};
  if(m.t=="created"){NET.id=m.id;NET.host=true;NET.cnt=1;NET.ais={[m.id]:pick};room(m.code,"Jugadores: 1");$("ol-start").hidden=false;$("olgames").hidden=false;netErr("Pasales este código a tus amigos")}
@@ -1107,6 +1122,8 @@ function netMsg(m){
   else{const p=PP.find(q=>q.pid==m.id);if(p&&p.rin){p.rin.mx=m.mx;p.rin.mz=m.mz;if(m.j)p.rin.j=1;if(m.a)p.rin.a=1}}}
  else if(m.t=="start"){NET.ids=m.ids;if(NET.host)startPA(NET.game,{online:true,host:true,ids:m.ids,ais:m.ids.map(i=>NET.ais[i])});else netErr("Cargando partida…")}
  else if(m.t=="state"){if(m.init&&!NET.host)startPA(m.game,{online:true,host:false,ids:m.ids,ais:m.ais});else if(PA&&PA.guest&&PA.sc&&m.pp)paSnap(m)}
+ else if(m.t=="queue"){$("mmt").textContent="Jugadores: "+m.n+"/8 · empieza en "+m.left+" s (se completa con bots)"}
+ else if(m.t=="matched"){$("mmq").hidden=true;NET.id=m.id;NET.host=m.host;NET.game=m.game;NET.ids=m.ids;if(m.host)startPA(m.game,{online:true,host:true,ids:m.ids,ais:m.ais})}
  else if(m.t=="closed"){if(PA)PA.over=true;$("res").hidden=false;$("rt").textContent="La sala se cerró";$("rt").style.color="#fff";$("rl").innerHTML='<div class="tag">El anfitrión salió de la partida</div>';$("again").hidden=true}
 }
 $("ol-create").onclick=()=>netConnect(()=>nsend({t:"create"}));
@@ -1153,7 +1170,7 @@ document.querySelectorAll("[data-a]").forEach(b=>{const a=b.dataset.a;
  b.onpointerdown=e=>{e.preventDefault();act(a,true)};
  b.onpointerup=b.onpointerleave=b.onpointercancel=()=>act(a,false)});
 $("play1").onclick=()=>{S.game="race";save();show("menu")};$("play2b").onclick=()=>{S.game="roy";save();show("menu")};
-$("hplay").onclick=()=>{const g=GS[S.game]||GS.race;intro(g[0],g[1])};$("again").onclick=()=>GS[cur][1]();
+$("hplay").onclick=()=>{const g=GS[S.game]||GS.race;intro(g[0],()=>["ice","flood","ball"].includes(S.game)?matchmake(S.game):g[1]())};$("again").onclick=()=>GS[cur][1]();
 $("home").onclick=()=>{netLeave();st="menu";$("play2").hidden=true;$("play").hidden=true;$("res").hidden=true;show("menu")};
 show("menu");
 let lp=0;const lt=setInterval(()=>{lp=Math.min(100,lp+4+Math.random()*6);$("lbi").style.width=lp+"%";if(lp>=100){clearInterval(lt);$("lt").hidden=true;$("lgo").hidden=false}},120);
